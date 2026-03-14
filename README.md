@@ -6,7 +6,7 @@ A full-stack web application that enables users to upload research papers (PDFs)
 
 ## Demo
 
-Upload a research paper PDF → the engine extracts the title and abstract, converts them to a semantic vector embedding, performs a nearest-neighbor search over the indexed corpus, and returns the two most similar documents with direct download links from AWS S3.
+Upload a research paper PDF **or paste a title/abstract directly** → the engine extracts (or receives) the title and abstract, converts them to a semantic vector embedding, performs a nearest-neighbor search over the indexed corpus, and returns the top-k most similar documents (default 5, configurable up to 10) with direct download links from AWS S3.
 
 ---
 
@@ -102,18 +102,15 @@ DocumentRetrievalEngine/
 
 ### 1. Configure AWS credentials
 
-Open `backend/search_similar.py` and fill in your credentials:
+Set the following environment variables before starting the containers (credentials are never stored in source code):
 
-```python
-s3 = boto3.client('s3',
-    aws_access_key_id='YOUR_ACCESS_KEY',
-    aws_secret_access_key='YOUR_SECRET_KEY',
-    aws_session_token='YOUR_SESSION_TOKEN'
-)
-BUCKET_NAME = 'your-s3-bucket-name'
+```bash
+export AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY
+export AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY
+export AWS_SESSION_TOKEN=YOUR_SESSION_TOKEN   # only for temporary credentials
+export S3_BUCKET_NAME=your-s3-bucket-name
+export GROBID_URL=http://grobid:8070          # matches docker-compose service name
 ```
-
-> **Note:** For production, use environment variables or AWS IAM roles instead of hardcoded credentials.
 
 ### 2. Add documents to the corpus
 
@@ -151,6 +148,56 @@ kubectl apply -f api-service.yaml
 kubectl apply -f client-deployment.yaml
 kubectl apply -f client-service.yaml
 ```
+
+---
+
+## API Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/health` | Liveness probe — returns model name and indexed document count |
+| `POST` | `/api/uploadfile?k=5` | Upload a PDF; returns top-k similar documents (default k=5, max 10) |
+| `POST` | `/api/search` | Search by text without uploading a PDF |
+
+### `GET /api/health`
+
+```json
+{
+  "status": "ok",
+  "model": "allenai/specter",
+  "indexed_documents": 42
+}
+```
+
+### `POST /api/uploadfile?k=5`
+
+Form field: `File` (PDF binary).
+
+Response:
+
+```json
+{
+  "results": [
+    {
+      "name": "attention-is-all-you-need.pdf",
+      "title": "Attention Is All You Need",
+      "score": 8.32,
+      "link": "https://s3.amazonaws.com/...presigned-url..."
+    }
+  ]
+}
+```
+
+### `POST /api/search`
+
+```json
+{
+  "text": "Attention Is All You Need[SEP]The dominant sequence transduction models...",
+  "k": 5
+}
+```
+
+Response format is identical to `/api/uploadfile`.
 
 ---
 
